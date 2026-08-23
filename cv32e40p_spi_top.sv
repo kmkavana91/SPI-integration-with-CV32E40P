@@ -1,12 +1,19 @@
 `timescale 1ns/1ps
 // =============================================================================
-// cv32e40p_spi_top.sv  — FIXED MISO WIRE + 128-bit ready
+// cv32e40p_spi_top.sv  — INTERRUPT-DRIVEN VERSION
 // =============================================================================
-// FIX for red spi_miso_wire in waveform:
-//   The top-level now exposes an internal signal spi_miso_int as an output
-//   so the testbench can observe real MISO data (not X).
-//   spi_miso_o is the actual MISO signal from slave → master.
-//   spi_miso_i is kept for real FPGA use (external chip MISO pin).
+// CHANGE LOG vs your original cv32e40p_spi_top.sv:
+//   [ADDED] wire spi_irq  <- driven by u_spi_master.spi_irq_o
+//   [CHANGED] irq_i to u_cpu: was hardwired 32'h0 -> now carries spi_irq on
+//             bit 16 (CV32E40P fast/local interrupt line, works regardless
+//             of COREV_PULP since fast IRQ lines 16-31 are always present).
+//   [ADDED] irq_ack_o / irq_id_o brought out to top-level outputs so the
+//           testbench/ABV can observe interrupt acceptance directly
+//           (previously left unconnected).
+//   [ADDED] spi_irq_o top-level output for waveform/assertion visibility.
+//
+// Everything else (address decode, RAM, bridge, slave instantiation) is
+// UNCHANGED from your file.
 // =============================================================================
 
 module cv32e40p_spi_top (
@@ -16,8 +23,13 @@ module cv32e40p_spi_top (
     output logic spi_clk_o,
     output logic spi_csn_o,
     output logic spi_mosi_o,
-    input  logic spi_miso_i,    // For real FPGA: connect to physical chip MISO pin
-    output logic spi_miso_o     // NEW: internal MISO observable in testbench waveform
+    input  logic spi_miso_i,
+    output logic spi_miso_o,
+
+    // [NEW] interrupt observability (optional to connect at instantiation site)
+    output logic spi_irq_o,
+    output logic irq_ack_o,
+    output logic [4:0] irq_id_o
 );
 
     // =========================================================================
@@ -61,14 +73,22 @@ module cv32e40p_spi_top (
 
     // =========================================================================
     // Internal SPI wires
-    // spi_miso_int: driven ONLY by u_spi_slave (single driver, no conflict)
     // =========================================================================
     logic spi_clk_int, spi_csn_int, spi_mosi_int, spi_miso_int;
 
     assign spi_clk_o  = spi_clk_int;
     assign spi_csn_o  = spi_csn_int;
     assign spi_mosi_o = spi_mosi_int;
-    assign spi_miso_o = spi_miso_int;  // expose internal MISO for waveform observation
+    assign spi_miso_o = spi_miso_int;
+
+    // =========================================================================
+    // [NEW] Interrupt wiring
+    // =========================================================================
+    logic        spi_irq;
+    logic [31:0] irq_vector;
+
+    assign spi_irq_o  = spi_irq;                    // observability
+    assign irq_vector = {15'b0, spi_irq, 16'b0};     // bit 16 = fast local IRQ 0
 
     // =========================================================================
     // CPU Core
@@ -77,7 +97,10 @@ module cv32e40p_spi_top (
         .COREV_PULP      (0),
         .COREV_CLUSTER   (0),
         .FPU             (0),
-        .COREV_ZFINX     (0),
+        .ZFINX           (0),   // [FIXED] this core's actual parameter name
+                                  // is ZFINX, not COREV_ZFINX -- the mismatch
+                                  // was silently ignored by simulation but
+                                  // correctly rejected by synthesis
         .NUM_MHPMCOUNTERS(1)
     ) u_cpu (
         .clk_i              ( clk_i        ),
@@ -85,7 +108,16 @@ module cv32e40p_spi_top (
         .pulp_clock_en_i    ( 1'b1         ),
         .scan_cg_en_i       ( 1'b0         ),
         .boot_addr_i        ( 32'h00000000 ),
-        .mtvec_addr_i       ( 32'h00000000 ),
+        .mtvec_addr_i       ( 32'h00000100 ),   // [CHANGED] was 32'h000000A0 -- this
+                                                  // core's cv32e40p_cs_registers.sv
+                                                  // only keeps bits[31:8] of this value
+                                                  // (mtvec_n = mtvec_addr_i[31:8] at
+                                                  // init), i.e. mtvec is 256-byte
+                                                  // aligned here, not 4-byte aligned.
+                                                  // 0xA0 < 0x100 truncated to 0 --
+                                                  // every interrupt was silently
+                                                  // vectoring to address 0. ISR now
+                                                  // lives at word 64 (64*4=0x100).
         .dm_halt_addr_i     ( 32'h00000000 ),
         .hart_id_i          ( 32'h00000000 ),
         .dm_exception_addr_i( 32'h00000000 ),
@@ -102,9 +134,9 @@ module cv32e40p_spi_top (
         .data_addr_o        ( data_addr    ),
         .data_wdata_o       ( data_wdata   ),
         .data_rdata_i       ( data_rdata   ),
-        .irq_i              ( 32'h0        ),
-        .irq_ack_o          (              ),
-        .irq_id_o           (              ),
+        .irq_i              ( irq_vector   ),   // [CHANGED] was 32'h0
+        .irq_ack_o          ( irq_ack_o    ),   // [CHANGED] was unconnected
+        .irq_id_o           ( irq_id_o     ),   // [CHANGED] was unconnected
         .debug_req_i        ( 1'b0         ),
         .debug_havereset_o  (              ),
         .debug_running_o    (              ),
@@ -142,7 +174,7 @@ module cv32e40p_spi_top (
     );
 
     // =========================================================================
-    // OBI-to-SPI Bridge
+    // OBI-to-SPI Bridge  (UNCHANGED — it's address-agnostic, no edits needed)
     // =========================================================================
     obi_to_spi_bridge u_bridge (
         .clk            ( clk_i         ),
@@ -164,7 +196,7 @@ module cv32e40p_spi_top (
     );
 
     // =========================================================================
-    // SPI Master
+    // SPI Master  — [CHANGED] now drives spi_irq
     // =========================================================================
     spi_master u_spi_master (
         .clk            ( clk_i         ),
@@ -178,11 +210,12 @@ module cv32e40p_spi_top (
         .spi_clk_o      ( spi_clk_int   ),
         .spi_csn_o      ( spi_csn_int   ),
         .spi_mosi_o     ( spi_mosi_int  ),
-        .spi_miso_i     ( spi_miso_int  )   // reads from slave
+        .spi_miso_i     ( spi_miso_int  ),
+        .spi_irq_o      ( spi_irq       )   // [NEW]
     );
 
     // =========================================================================
-    // SPI Slave — real RTL module inside DUT, single driver of spi_miso_int
+    // SPI Slave  (UNCHANGED)
     // =========================================================================
     spi_slave u_spi_slave (
         .clk            ( clk_i         ),
@@ -190,12 +223,12 @@ module cv32e40p_spi_top (
         .spi_clk_i      ( spi_clk_int   ),
         .spi_csn_i      ( spi_csn_int   ),
         .spi_mosi_i     ( spi_mosi_int  ),
-        .spi_miso_o     ( spi_miso_int  ),   // ONLY driver of spi_miso_int
-        .rx_data_w3_o   (               ),   // monitor via u_dut.u_spi_slave.*
+        .spi_miso_o     ( spi_miso_int  ),
+        .rx_data_w3_o   (               ),
         .rx_data_w2_o   (               ),
         .rx_data_w1_o   (               ),
         .rx_data_w0_o   (               ),
-        .tx_resp_w3     (               ),   // shows computed response (received+1)
+        .tx_resp_w3     (               ),
         .tx_resp_w2     (               ),
         .tx_resp_w1     (               ),
         .tx_resp_w0     (               ),

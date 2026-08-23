@@ -2,6 +2,17 @@
 // =============================================================================
 // data_ram.sv  — Pre-loaded with 5 different 128-bit TX values
 // =============================================================================
+// Block RAM fix, confirmed working via synthesis (RAMB18E1 = 1, LUTs dropped
+// ~8000 -> 5569):
+//   Xilinx BRAM primitives have no async-reset pin on the storage cells, so
+//   any reset in the sensitivity list of the always_ff block that writes
+//   mem[] blocks BRAM inference entirely, even if the reset branch never
+//   actually touched mem[]. Fix: mem[]'s write logic lives in its own
+//   always_ff block with posedge-clk-only sensitivity (no reset at all,
+//   since it never needed one — initial content comes from the initial
+//   block below). rvalid_o/rdata_o keep their async reset, since they're
+//   small control registers, not the memory array, so this costs nothing.
+//
 // TX DATA TABLE (addresses 0x00100000..0x0010004F, mem[0..19]):
 //   Each 128-bit transfer uses 4 × 32-bit words.
 //   Layout per transfer i:
@@ -80,22 +91,29 @@ module data_ram (
     logic [7:0] word_addr;
     assign word_addr = addr_i[9:2];
 
+    // mem[]'s own write logic -- posedge clk ONLY, no reset in the
+    // sensitivity list, so Xilinx can map this to real Block RAM.
+    always_ff @(posedge clk) begin
+        if (req_i && we_i) begin
+            if (be_i[0]) mem[word_addr][ 7: 0] <= wdata_i[ 7: 0];
+            if (be_i[1]) mem[word_addr][15: 8] <= wdata_i[15: 8];
+            if (be_i[2]) mem[word_addr][23:16] <= wdata_i[23:16];
+            if (be_i[3]) mem[word_addr][31:24] <= wdata_i[31:24];
+        end
+    end
+
+    // Control/output registers -- small, unaffected by BRAM inference,
+    // fine to keep on async reset. Same trigger conditions as before:
+    // rvalid_o follows req_i every cycle; rdata_o updates only on a
+    // qualifying read (req_i && !we_i).
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             rvalid_o <= 1'b0;
             rdata_o  <= 32'h0;
         end else begin
             rvalid_o <= req_i;
-            if (req_i) begin
-                if (we_i) begin
-                    if (be_i[0]) mem[word_addr][ 7: 0] <= wdata_i[ 7: 0];
-                    if (be_i[1]) mem[word_addr][15: 8] <= wdata_i[15: 8];
-                    if (be_i[2]) mem[word_addr][23:16] <= wdata_i[23:16];
-                    if (be_i[3]) mem[word_addr][31:24] <= wdata_i[31:24];
-                end else begin
-                    rdata_o <= mem[word_addr];
-                end
-            end
+            if (req_i && !we_i)
+                rdata_o <= mem[word_addr];
         end
     end
 
