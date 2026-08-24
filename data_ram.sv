@@ -2,16 +2,25 @@
 // =============================================================================
 // data_ram.sv  — Pre-loaded with 5 different 128-bit TX values
 // =============================================================================
-// Block RAM fix, confirmed working via synthesis (RAMB18E1 = 1, LUTs dropped
-// ~8000 -> 5569):
-//   Xilinx BRAM primitives have no async-reset pin on the storage cells, so
-//   any reset in the sensitivity list of the always_ff block that writes
-//   mem[] blocks BRAM inference entirely, even if the reset branch never
-//   actually touched mem[]. Fix: mem[]'s write logic lives in its own
-//   always_ff block with posedge-clk-only sensitivity (no reset at all,
-//   since it never needed one — initial content comes from the initial
-//   block below). rvalid_o/rdata_o keep their async reset, since they're
-//   small control registers, not the memory array, so this costs nothing.
+// [FIXED] Your synthesis log has this line:
+//   WARNING: [Synth 8-4767] Trying to implement RAM 'mem_reg' in registers.
+//   Block RAM or DRAM implementation is not possible ...
+//   Reason: RAM is sensitive to asynchronous reset signal.
+// Xilinx's Block RAM primitives have no async-reset pin on the actual
+// storage cells -- so ANY reset in the sensitivity list of the always_ff
+// block that writes mem[] blocks BRAM inference entirely, even though the
+// reset branch here never actually touched mem[] (it only reset rvalid_o
+// and rdata_o). The result: all 256 words were being built out of roughly
+// 8192 individual flip-flops instead of 1-2 dedicated 36Kb BRAM tiles --
+// real resource waste, not a cosmetic warning.
+//
+// Fix: split into two always_ff blocks. mem[]'s write logic now lives in
+// its own block with posedge-clk-only sensitivity (no reset at all, since
+// it never needed one -- initial content comes from the initial block
+// below, exactly as before). rvalid_o/rdata_o keep their async reset,
+// since they're small control registers, not the memory array, so this
+// costs nothing. Functionally identical to the original -- same trigger
+// conditions, same values, only the reset sensitivity changed.
 //
 // TX DATA TABLE (addresses 0x00100000..0x0010004F, mem[0..19]):
 //   Each 128-bit transfer uses 4 × 32-bit words.
@@ -91,7 +100,7 @@ module data_ram (
     logic [7:0] word_addr;
     assign word_addr = addr_i[9:2];
 
-    // mem[]'s own write logic -- posedge clk ONLY, no reset in the
+    // [FIXED] mem[]'s own write logic -- posedge clk ONLY, no reset in the
     // sensitivity list, so Xilinx can map this to real Block RAM.
     always_ff @(posedge clk) begin
         if (req_i && we_i) begin

@@ -1,19 +1,27 @@
 `timescale 1ns/1ps
 // =============================================================================
-// cv32e40p_spi_top.sv  — INTERRUPT-DRIVEN VERSION
+// cv32e40p_spi_top.sv  — Method C: spi_dma's register interface wired through
 // =============================================================================
-// CHANGE LOG vs your original cv32e40p_spi_top.sv:
-//   [ADDED] wire spi_irq  <- driven by u_spi_master.spi_irq_o
-//   [CHANGED] irq_i to u_cpu: was hardwired 32'h0 -> now carries spi_irq on
-//             bit 16 (CV32E40P fast/local interrupt line, works regardless
-//             of COREV_PULP since fast IRQ lines 16-31 are always present).
-//   [ADDED] irq_ack_o / irq_id_o brought out to top-level outputs so the
-//           testbench/ABV can observe interrupt acceptance directly
-//           (previously left unconnected).
-//   [ADDED] spi_irq_o top-level output for waveform/assertion visibility.
+// CHANGE LOG vs the confirmed-working trigger-only version (11/12 PASSED):
+//   [REMOVED] the standalone `dma_start` pulse signal and its ad-hoc
+//             assigns (`dma_start = sel_dma_ctrl && data_we`, etc.) --
+//             spi_dma.sv now owns its own register decode internally,
+//             the same way obi_to_spi_bridge.sv already owns its own
+//             obi_gnt_o/obi_rvalid_o instead of the top file computing
+//             them.
+//   [CHANGED] u_spi_dma's ctrl_* port is now wired straight to
+//             sel_dma_ctrl/data_addr/data_we/data_be/data_wdata (exactly
+//             how sel_bridge already feeds u_bridge), and dma_ctrl_gnt /
+//             dma_ctrl_rvalid / dma_ctrl_rdata are now driven BY u_spi_dma
+//             itself instead of by assigns in this file.
+//   [UNCHANGED] sel_dma_ctrl_d registered-select tracking stays exactly as
+//             it was -- the top-level 3-way mux still needs to remember
+//             which region was requested last cycle, regardless of where
+//             each region's own gnt/rvalid logic lives.
 //
-// Everything else (address decode, RAM, bridge, slave instantiation) is
-// UNCHANGED from your file.
+// Everything else -- arbiter, CPU, RAM, bridge, spi_master, spi_slave,
+// interrupt wiring -- is UNCHANGED from the file already confirmed at
+// 11/12 PASSED.
 // =============================================================================
 
 module cv32e40p_spi_top (
@@ -26,10 +34,12 @@ module cv32e40p_spi_top (
     input  logic spi_miso_i,
     output logic spi_miso_o,
 
-    // [NEW] interrupt observability (optional to connect at instantiation site)
     output logic spi_irq_o,
     output logic irq_ack_o,
-    output logic [4:0] irq_id_o
+    output logic [4:0] irq_id_o,
+
+    output logic dma_busy_o,
+    output logic dma_done_o
 );
 
     // =========================================================================
@@ -38,30 +48,119 @@ module cv32e40p_spi_top (
     logic        instr_req, instr_gnt, instr_rvalid;
     logic [31:0] instr_addr, instr_rdata;
 
+    logic        cpu_data_req, cpu_data_gnt, cpu_data_rvalid;
+    logic        cpu_data_we;
+    logic [3:0]  cpu_data_be;
+    logic [31:0] cpu_data_addr, cpu_data_wdata, cpu_data_rdata;
+
+    logic        dma_data_req, dma_data_gnt, dma_data_rvalid;
+    logic        dma_data_we;
+    logic [3:0]  dma_data_be;
+    logic [31:0] dma_data_addr, dma_data_wdata, dma_data_rdata;
+    logic        dma_busy, dma_done;
+    assign dma_busy_o = dma_busy;
+    assign dma_done_o = dma_done;
+
+    // [CHANGED] spi_dma now has a real register interface (SRC/DST/COUNT/
+    // CTRL/STATUS) on ctrl_* -- fed directly from the shared bus, same
+    // pattern as u_bridge below. No more separate dma_start signal.
+    spi_dma u_spi_dma (
+        .clk           ( clk_i           ),
+        .rst_n         ( rst_ni          ),
+        .ctrl_req_i    ( sel_dma_ctrl    ),
+        .ctrl_addr_i   ( data_addr       ),
+        .ctrl_we_i     ( data_we         ),
+        .ctrl_be_i     ( data_be         ),
+        .ctrl_wdata_i  ( data_wdata      ),
+        .ctrl_gnt_o    ( dma_ctrl_gnt    ),
+        .ctrl_rvalid_o ( dma_ctrl_rvalid ),
+        .ctrl_rdata_o  ( dma_ctrl_rdata  ),
+        .busy_o        ( dma_busy        ),
+        .done_o        ( dma_done        ),
+        .spi_irq_i     ( spi_irq         ),
+        .dma_req_o     ( dma_data_req    ),
+        .dma_addr_o    ( dma_data_addr   ),
+        .dma_we_o      ( dma_data_we     ),
+        .dma_be_o      ( dma_data_be     ),
+        .dma_wdata_o   ( dma_data_wdata  ),
+        .dma_gnt_i     ( dma_data_gnt    ),
+        .dma_rvalid_i  ( dma_data_rvalid ),
+        .dma_rdata_i   ( dma_data_rdata  )
+    );
+
     logic        data_req, data_gnt, data_rvalid;
     logic        data_we;
     logic [3:0]  data_be;
     logic [31:0] data_addr, data_wdata, data_rdata;
 
     // =========================================================================
-    // Address decoder
+    // Bus arbiter (unchanged)
     // =========================================================================
-    logic sel_bridge, sel_ram;
+    bus_arbiter u_arbiter (
+        .clk            ( clk_i           ),
+        .rst_n          ( rst_ni          ),
+        .cpu_req_i      ( cpu_data_req    ),
+        .cpu_addr_i     ( cpu_data_addr   ),
+        .cpu_we_i       ( cpu_data_we     ),
+        .cpu_be_i       ( cpu_data_be     ),
+        .cpu_wdata_i    ( cpu_data_wdata  ),
+        .cpu_gnt_o      ( cpu_data_gnt    ),
+        .cpu_rvalid_o   ( cpu_data_rvalid ),
+        .cpu_rdata_o    ( cpu_data_rdata  ),
+        .dma_req_i      ( dma_data_req    ),
+        .dma_addr_i     ( dma_data_addr   ),
+        .dma_we_i       ( dma_data_we     ),
+        .dma_be_i       ( dma_data_be     ),
+        .dma_wdata_i    ( dma_data_wdata  ),
+        .dma_gnt_o      ( dma_data_gnt    ),
+        .dma_rvalid_o   ( dma_data_rvalid ),
+        .dma_rdata_o    ( dma_data_rdata  ),
+        .shared_req_o   ( data_req        ),
+        .shared_addr_o  ( data_addr       ),
+        .shared_we_o    ( data_we         ),
+        .shared_be_o    ( data_be         ),
+        .shared_wdata_o ( data_wdata      ),
+        .shared_gnt_i   ( data_gnt        ),
+        .shared_rvalid_i( data_rvalid     ),
+        .shared_rdata_i ( data_rdata      )
+    );
+
+    // =========================================================================
+    // Address decoder -- 3-way: bridge / dma_ctrl / ram
+    // =========================================================================
+    logic sel_bridge, sel_ram, sel_dma_ctrl;
     logic bridge_gnt, bridge_rvalid, ram_rvalid;
     logic [31:0] bridge_rdata, ram_rdata;
+    logic dma_ctrl_gnt, dma_ctrl_rvalid;
+    logic [31:0] dma_ctrl_rdata;
 
-    assign sel_bridge = data_req && (data_addr[31:16] == 16'h1A10);
-    assign sel_ram    = data_req && !sel_bridge;
+    assign sel_bridge   = data_req && (data_addr[31:16] == 16'h1A10);
+    assign sel_dma_ctrl = data_req && (data_addr[31:16] == 16'h1A20);
+    assign sel_ram      = data_req && !sel_bridge && !sel_dma_ctrl;
+    // (dma_ctrl_gnt / dma_ctrl_rvalid / dma_ctrl_rdata are driven by
+    //  u_spi_dma's own ctrl_gnt_o/ctrl_rvalid_o/ctrl_rdata_o above --
+    //  no separate assigns needed here anymore.)
 
-    logic sel_bridge_d;
+    logic sel_bridge_d, sel_dma_ctrl_d;
     always_ff @(posedge clk_i or negedge rst_ni) begin
-        if (!rst_ni) sel_bridge_d <= 1'b0;
-        else if (data_req) sel_bridge_d <= sel_bridge;
+        if (!rst_ni) begin
+            sel_bridge_d   <= 1'b0;
+            sel_dma_ctrl_d <= 1'b0;
+        end else if (data_req) begin
+            sel_bridge_d   <= sel_bridge;
+            sel_dma_ctrl_d <= sel_dma_ctrl;
+        end
     end
 
-    assign data_gnt    = sel_bridge ? bridge_gnt   : sel_ram;
-    assign data_rvalid = sel_bridge_d ? bridge_rvalid : ram_rvalid;
-    assign data_rdata  = sel_bridge_d ? bridge_rdata  : ram_rdata;
+    assign data_gnt    = sel_bridge    ? bridge_gnt      :
+                          sel_dma_ctrl ? dma_ctrl_gnt     :
+                                         sel_ram;
+    assign data_rvalid = sel_bridge_d    ? bridge_rvalid   :
+                          sel_dma_ctrl_d ? dma_ctrl_rvalid :
+                                           ram_rvalid;
+    assign data_rdata  = sel_bridge_d    ? bridge_rdata    :
+                          sel_dma_ctrl_d ? dma_ctrl_rdata  :
+                                           ram_rdata;
 
     // =========================================================================
     // SPI register interface
@@ -82,25 +181,22 @@ module cv32e40p_spi_top (
     assign spi_miso_o = spi_miso_int;
 
     // =========================================================================
-    // [NEW] Interrupt wiring
+    // Interrupt wiring (unchanged)
     // =========================================================================
     logic        spi_irq;
     logic [31:0] irq_vector;
 
-    assign spi_irq_o  = spi_irq;                    // observability
-    assign irq_vector = {15'b0, spi_irq, 16'b0};     // bit 16 = fast local IRQ 0
+    assign spi_irq_o  = spi_irq;
+    assign irq_vector = {15'b0, spi_irq, 16'b0};
 
     // =========================================================================
-    // CPU Core
+    // CPU Core (unchanged)
     // =========================================================================
     cv32e40p_top #(
         .COREV_PULP      (0),
         .COREV_CLUSTER   (0),
         .FPU             (0),
-        .ZFINX           (0),   // [FIXED] this core's actual parameter name
-                                  // is ZFINX, not COREV_ZFINX -- the mismatch
-                                  // was silently ignored by simulation but
-                                  // correctly rejected by synthesis
+        .ZFINX           (0),
         .NUM_MHPMCOUNTERS(1)
     ) u_cpu (
         .clk_i              ( clk_i        ),
@@ -108,16 +204,7 @@ module cv32e40p_spi_top (
         .pulp_clock_en_i    ( 1'b1         ),
         .scan_cg_en_i       ( 1'b0         ),
         .boot_addr_i        ( 32'h00000000 ),
-        .mtvec_addr_i       ( 32'h00000100 ),   // [CHANGED] was 32'h000000A0 -- this
-                                                  // core's cv32e40p_cs_registers.sv
-                                                  // only keeps bits[31:8] of this value
-                                                  // (mtvec_n = mtvec_addr_i[31:8] at
-                                                  // init), i.e. mtvec is 256-byte
-                                                  // aligned here, not 4-byte aligned.
-                                                  // 0xA0 < 0x100 truncated to 0 --
-                                                  // every interrupt was silently
-                                                  // vectoring to address 0. ISR now
-                                                  // lives at word 64 (64*4=0x100).
+        .mtvec_addr_i       ( 32'h00000100 ),
         .dm_halt_addr_i     ( 32'h00000000 ),
         .hart_id_i          ( 32'h00000000 ),
         .dm_exception_addr_i( 32'h00000000 ),
@@ -126,17 +213,17 @@ module cv32e40p_spi_top (
         .instr_rvalid_i     ( instr_rvalid ),
         .instr_addr_o       ( instr_addr   ),
         .instr_rdata_i      ( instr_rdata  ),
-        .data_req_o         ( data_req     ),
-        .data_gnt_i         ( data_gnt     ),
-        .data_rvalid_i      ( data_rvalid  ),
-        .data_we_o          ( data_we      ),
-        .data_be_o          ( data_be      ),
-        .data_addr_o        ( data_addr    ),
-        .data_wdata_o       ( data_wdata   ),
-        .data_rdata_i       ( data_rdata   ),
-        .irq_i              ( irq_vector   ),   // [CHANGED] was 32'h0
-        .irq_ack_o          ( irq_ack_o    ),   // [CHANGED] was unconnected
-        .irq_id_o           ( irq_id_o     ),   // [CHANGED] was unconnected
+        .data_req_o         ( cpu_data_req     ),
+        .data_gnt_i         ( cpu_data_gnt     ),
+        .data_rvalid_i      ( cpu_data_rvalid  ),
+        .data_we_o          ( cpu_data_we      ),
+        .data_be_o          ( cpu_data_be      ),
+        .data_addr_o        ( cpu_data_addr    ),
+        .data_wdata_o       ( cpu_data_wdata   ),
+        .data_rdata_i       ( cpu_data_rdata   ),
+        .irq_i              ( irq_vector   ),
+        .irq_ack_o          ( irq_ack_o    ),
+        .irq_id_o           ( irq_id_o     ),
         .debug_req_i        ( 1'b0         ),
         .debug_havereset_o  (              ),
         .debug_running_o    (              ),
@@ -146,7 +233,7 @@ module cv32e40p_spi_top (
     );
 
     // =========================================================================
-    // Boot ROM
+    // Boot ROM -- [CHANGED] loads the Method C boot_rom.sv
     // =========================================================================
     boot_rom u_boot_rom (
         .clk            ( clk_i        ),
@@ -159,7 +246,7 @@ module cv32e40p_spi_top (
     );
 
     // =========================================================================
-    // Data RAM
+    // Data RAM (unchanged)
     // =========================================================================
     data_ram u_data_ram (
         .clk     ( clk_i       ),
@@ -174,7 +261,7 @@ module cv32e40p_spi_top (
     );
 
     // =========================================================================
-    // OBI-to-SPI Bridge  (UNCHANGED — it's address-agnostic, no edits needed)
+    // OBI-to-SPI Bridge (unchanged)
     // =========================================================================
     obi_to_spi_bridge u_bridge (
         .clk            ( clk_i         ),
@@ -196,7 +283,7 @@ module cv32e40p_spi_top (
     );
 
     // =========================================================================
-    // SPI Master  — [CHANGED] now drives spi_irq
+    // SPI Master (unchanged)
     // =========================================================================
     spi_master u_spi_master (
         .clk            ( clk_i         ),
@@ -211,11 +298,11 @@ module cv32e40p_spi_top (
         .spi_csn_o      ( spi_csn_int   ),
         .spi_mosi_o     ( spi_mosi_int  ),
         .spi_miso_i     ( spi_miso_int  ),
-        .spi_irq_o      ( spi_irq       )   // [NEW]
+        .spi_irq_o      ( spi_irq       )
     );
 
     // =========================================================================
-    // SPI Slave  (UNCHANGED)
+    // SPI Slave (unchanged)
     // =========================================================================
     spi_slave u_spi_slave (
         .clk            ( clk_i         ),
