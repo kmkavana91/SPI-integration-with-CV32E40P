@@ -1,21 +1,14 @@
-\# 128-Bit SPI Controller Integration and UVM-Based Verification with CV32E40P RISC-V
+**128-Bit SPI Controller Integration and UVM-Based Verification with CV32E40P RISC-V**
 
 
-
-\## Overview
-
+**Overview**
 
 
 This project presents the \*\*integration and verification of a 128-bit SPI controller with the CV32E40P RISC-V processor\*\* in a simulated SoC environment.
 
-
-
 The system integrates:
 
-
-
 \*\*CV32E40P RISC-V Core → OBI Interface → Bus Arbitration → DMA → SPI Master/Slave\*\*
-
 
 
 The verification environment includes \*\*SystemVerilog Assertions, UVM-based verification, functional coverage, and simulation-based waveform analysis\*\*.
@@ -30,9 +23,7 @@ The project was developed and verified using \*\*Vivado 2025.2/XSim\*\* and \*\*
 
 
 
-\## Key Features
-
-
+**Key Features*
 
 \- 128-bit full-duplex SPI communication
 
@@ -61,8 +52,7 @@ The project was developed and verified using \*\*Vivado 2025.2/XSim\*\* and \*\*
 \---
 
 
-
-\## System Architecture
+**System Architecture**
 
 
 
@@ -82,7 +72,7 @@ The CV32E40P performs system initialization and control operations. The DMA cont
 
 
 
-\## Main Modules
+**Main Modules**
 
 
 
@@ -148,7 +138,7 @@ The SPI slave receives SPI data and provides the corresponding response during f
 
 
 
-\## Verification Methodology
+\## **Verification Methodology**
 
 
 
@@ -212,13 +202,13 @@ The final assertion-based verification run reported:
 
 | ------------------------ | -----: |
 
-| Assertions Checked       | \*\*18\*\* |
+| Assertions Checked       | 18 |
 
-| Assertions Passed        | \*\*18\*\* |
+| Assertions Passed        | 18 |
 
-| Assertions Failed        |  \*\*0\*\* |
+| Assertions Failed        |  0 |
 
-| Assertions Not Exercised |  \*\*0\*\* |
+| Assertions Not Exercised |  0 |
 
 
 
@@ -254,115 +244,7 @@ The verification also covers:
 
 
 
-\---
-
-
-
-\## Verification Evidence
-
-
-
-\### Overall System Verification
-
-
-
-\\<p align="center">
-
-\\<img src="results/overall\_system\_verification.png" width="850">
-
-\\</p>
-
-
-
-\### 128-bit SPI Transfer
-
-
-
-\\<p align="center">
-
-\\<img src="results/spi\_128bit\_transfer.png" width="850">
-
-\\</p>
-
-
-
-\### Complete SPI-DMA Transfer
-
-
-
-\\<p align="center">
-
-\\<img src="results/spi\_dma\_transfer\_sequence.png" width="850">
-
-\\</p>
-
-
-
-\### CPU and DMA Parallel Operation
-
-
-
-\\<p align="center">
-
-\\<img src="results/cpu\_dma\_parallel\_operation.png" width="850">
-
-\\</p>
-
-
-
-\### DMA Interrupt Verification
-
-
-
-\\<p align="center">
-
-\\<img src="results/dma\_interrupt\_verification.png" width="850">
-
-\\</p>
-
-
-
-\### UVM Verification Results
-
-
-
-\\<p align="center">
-
-\\<img src="results/uvm\_verification\_results.png" width="850">
-
-\\</p>
-
-
-
-\### Assertion-Based Verification
-
-
-
-\\<p align="center">
-
-\\<img src="results/assertion\_verification.png" width="850">
-
-\\</p>
-
-
-
-\### Functional Coverage
-
-
-
-\\<p align="center"> \\<img src="results/functional\_coverage\_report.png" width="850"> \\</p>
-
-
-
-Additional verification screenshots are available in the `results/` directory.
-
-
-
-\---
-
-
-
-\## Tools and Technologies
+\## **Tools and Technologies**
 
 
 
@@ -391,10 +273,7 @@ Additional verification screenshots are available in the `results/` directory.
 
 
 
-
-
-
-\## Repository Structure
+\## **Repository Structure**
 
 
 
@@ -460,33 +339,11 @@ SPI-integration-with-CV32E40P/
 
 └── README.md
 
-```
 
 
 
-\---
 
 
-
-\## Future Scope
-
-
-
-\- FPGA/hardware implementation and validation
-
-\- Extended SPI configuration support
-
-\- Higher-throughput DMA operation
-
-\- Additional UVM sequences and test scenarios
-
-\- Expanded functional coverage
-
-\- Performance optimization for continuous SPI transfers
-
-
-
-\---
 
 
 
