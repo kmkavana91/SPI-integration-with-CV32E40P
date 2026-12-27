@@ -70,7 +70,7 @@ module bus_arbiter (
 
     assign shared_req_o   = current_master ? dma_req_i   : cpu_req_i;
     assign shared_addr_o  = current_master ? dma_addr_i  : cpu_addr_i;
-    assign shared_we_o    = current_master ? dma_we_i    : cpu_we_i;
+    assign shared_we_o    = shared_req_o ?(current_master ? dma_we_i : cpu_we_i) : 1'b0;
     assign shared_be_o    = current_master ? dma_be_i    : cpu_be_i;
     assign shared_wdata_o = current_master ? dma_wdata_i : cpu_wdata_i;
 
