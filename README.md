@@ -1,96 +1,100 @@
-Integration and UVM-Based Verification of a 128-Bit SPI Controller with CV32E40P RISC-V Processor in a Simulated SoC Environment
+\# 128-Bit SPI Controller Integration and UVM-Based Verification with CV32E40P RISC-V
 
 
 
-Overview
+\## Overview
 
 
 
-This project presents the integration and verification of a 128-bit SPI controller with the CV32E40P RISC-V processor in a simulated SoC environment.
+This project presents the \*\*integration and verification of a 128-bit SPI controller with the CV32E40P RISC-V processor\*\* in a simulated SoC environment.
 
 
 
-The system integrates the CV32E40P RISC-V processor, OBI interface, bus arbitration, DMA, SPI master/slave, and assertion/UVM-based verification.
+The system integrates:
 
 
 
-The design was developed and verified using Vivado 2025.2 with XSim and Cadence Xcelium/SimVision.
+\*\*CV32E40P RISC-V Core → OBI Interface → Bus Arbitration → DMA → SPI Master/Slave\*\*
 
 
 
-Objectives
+The verification environment includes \*\*SystemVerilog Assertions, UVM-based verification, functional coverage, and simulation-based waveform analysis\*\*.
 
 
 
-Integrate a 128-bit SPI controller with the CV32E40P RISC-V processor.
+The project was developed and verified using \*\*Vivado 2025.2/XSim\*\* and \*\*Cadence Xcelium/SimVision\*\*.
 
 
 
-Enable CPU-controlled and DMA-based SPI data transfers.
+\---
 
 
 
-Use the OBI interface for communication within the SoC.
+\## Key Features
 
 
 
-Implement bus arbitration for coordinated CPU and DMA access.
+\- 128-bit full-duplex SPI communication
 
+\- CV32E40P RISC-V processor integration
 
+\- OBI-based system communication
 
-Support 128-bit full-duplex SPI communication.
+\- CPU and DMA access through bus arbitration
 
+\- Autonomous DMA-based SPI transfer
 
+\- SPI master and SPI slave implementation
 
-Implement DMA-based autonomous SPI data transfer.
+\- DMA interrupt generation and acknowledgement
 
+\- SystemVerilog assertion-based verification
 
+\- UVM-based verification environment
 
-Verify interrupt generation and acknowledgement.
+\- Functional coverage analysis
 
+\- Simulation and waveform debugging using XSim and Cadence SimVision
 
 
-Apply SystemVerilog assertions to verify SPI DMA behavior.
 
+\---
 
 
-Develop a UVM-based verification environment and testbench.
 
+\## System Architecture
 
 
-Evaluate the design using simulation, assertions, waveforms, and coverage.
 
+The major data path of the system is:
 
 
-System Architecture
 
+\*\*CV32E40P → OBI → Bus Arbiter → DMA / SPI Subsystem → SPI Master → SPI Slave\*\*
 
 
-The system consists of the following major blocks:
 
+The CV32E40P performs system initialization and control operations. The DMA controller transfers SPI data with reduced CPU involvement, while the bus arbiter coordinates access between the CPU and DMA.
 
 
-CV32E40P RISC-V Processor → OBI Interface → Bus Arbiter → DMA / SPI Subsystem → SPI Master → SPI Slave
 
+\---
 
 
-The CV32E40P controls the system through memory-mapped operations. DMA is used for autonomous data movement between memory and the SPI subsystem, while the bus arbiter coordinates shared access.
 
+\## Main Modules
 
 
-Main Components
 
+\### CV32E40P RISC-V Processor
 
 
-CV32E40P RISC-V Processor
 
+The CV32E40P acts as the processor in the simulated SoC. It executes the boot program and controls the SPI/DMA subsystem.
 
 
-The CV32E40P acts as the processor in the simulated SoC. It executes the boot program and controls the SPI and DMA subsystem.
 
-
-
-OBI Interface
+\### OBI Interface
 
 
 
@@ -98,23 +102,23 @@ The Open Bus Interface (OBI) provides the communication path between the process
 
 
 
-Bus Arbiter
+\### Bus Arbiter
 
 
 
-The bus arbiter coordinates shared access between the CPU and DMA during SPI-related transfers.
+The bus arbiter manages shared access between the CPU and DMA during SPI-related operations.
 
 
 
-DMA Controller
+\### DMA Controller
 
 
 
-The DMA controller transfers data between memory and the SPI subsystem with reduced CPU involvement and supports autonomous SPI operation.
+The DMA controller performs autonomous data movement between memory and the SPI subsystem and supports interrupt-based completion handling.
 
 
 
-SPI Master
+\### SPI Master
 
 
 
@@ -122,275 +126,137 @@ The SPI master performs 128-bit serial communication using:
 
 
 
-SCK
+\- SCK
 
+\- CSN
 
+\- MOSI
 
-CSN
+\- MISO
 
 
 
-MOSI
+\### SPI Slave
 
 
 
-MISO
+The SPI slave receives SPI data and provides the corresponding response during full-duplex communication.
 
 
 
-SPI Slave
+\---
 
 
 
-The SPI slave receives the transmitted data and provides the corresponding response during full-duplex communication.
+\## Verification Methodology
 
 
 
-Assertion-Based Verification
+The project uses multiple verification techniques to validate the integrated system.
 
 
 
-SystemVerilog assertions are used to verify important SPI, DMA, control, and interrupt-related behaviors during simulation.
+\### UVM-Based Verification
 
 
 
-UVM-Based Verification
+A UVM-based verification environment is used to exercise the SPI/DMA system and verify expected behavior through testbench-driven scenarios.
 
 
 
-A UVM-based verification environment and testbench are used to exercise the integrated SPI/DMA system and verify expected behavior.
+\### SystemVerilog Assertions
 
 
 
-Verification Environment
+Assertions are used to check important SPI, DMA, control, and interrupt-related properties during simulation.
 
 
 
-The project uses two main simulation and verification flows.
+\### Functional Coverage
 
 
 
-Vivado XSim
+Functional coverage is used to measure the exercised verification scenarios and identify areas that require additional testing.
 
 
 
-Vivado 2025.2 and XSim were used for RTL simulation and functional verification of the integrated CV32E40P, DMA, and SPI system.
+\### Cadence Xcelium and SimVision
 
 
 
-Cadence Xcelium
+Cadence Xcelium is used for simulation and assertion-oriented verification, while SimVision is used for waveform inspection and debugging.
 
 
 
-Cadence Xcelium was used for simulation and assertion-based verification of the SPI DMA subsystem.
+\### Vivado XSim
 
 
 
-The verification flow included:
+Vivado 2025.2 with XSim is used for RTL behavioral simulation and functional verification.
 
 
 
-SystemVerilog assertions
+\---
 
 
 
-SPI DMA behavior checking
+\## Final Verification Results
 
 
 
-Interrupt verification
+The final assertion-based verification run reported:
 
 
 
-Testbench-driven verification
+| Verification Metric      | Result |
 
+| ------------------------ | -----: |
 
+| Assertions Checked       | \*\*18\*\* |
 
-Simulation-based protocol checking
+| Assertions Passed        | \*\*18\*\* |
 
+| Assertions Failed        |  \*\*0\*\* |
 
+| Assertions Not Exercised |  \*\*0\*\* |
 
-Cadence SimVision
 
 
+The verification also covers:
 
-Cadence SimVision was used for waveform inspection and debugging of important signals including:
 
 
+\- Boot ROM execution
 
-SCK
+\- CPU operation
 
+\- DMA configuration and transfer
 
+\- CPU/DMA interaction
 
-CSN
+\- Bus arbitration
 
+\- 128-bit SPI transfer
 
+\- SPI master/slave communication
 
-MOSI
+\- Receive data verification
 
+\- DMA interrupt generation
 
+\- Interrupt acknowledgement
 
-MISO
+\- Assertion-based checking
 
+\- UVM-based verification
 
+\- Functional coverage
 
-DMA control and status
 
 
+\---
 
-Interrupt signals
 
-
-
-CPU/DMA interaction
-
-
-
-Assertion-related signals
-
-
-
-Verification
-
-
-
-The final verification covers:
-
-
-
-Boot ROM execution
-
-
-
-CV32E40P operation
-
-
-
-SPI configuration
-
-
-
-DMA configuration and transfer
-
-
-
-CPU and DMA interaction
-
-
-
-Bus arbitration
-
-
-
-128-bit SPI transfer
-
-
-
-SPI master/slave communication
-
-
-
-Receive data verification
-
-
-
-Interrupt generation
-
-
-
-Interrupt acknowledgement
-
-
-
-Assertion-based verification
-
-
-
-UVM-based verification scenarios
-
-
-
-Final Assertion Results
-
-
-
-The final assertion verification run reported:
-
-
-
-18 assertions checked
-
-
-
-18 assertions passed
-
-
-
-0 assertions failed
-
-
-
-0 assertions not exercised
-
-
-
-Simulation Results
-
-
-
-The design was verified through behavioral simulation using Vivado XSim and through Cadence Xcelium/SimVision-based verification and waveform analysis.
-
-
-
-Waveform screenshots and verification results are provided in the repository.
-
-
-
-Tools and Technologies
-
-
-
-Vivado 2025.2
-
-
-
-XSim
-
-
-
-Cadence Xcelium
-
-
-
-Cadence SimVision
-
-
-
-SystemVerilog
-
-
-
-UVM-based verification
-
-
-
-SystemVerilog Assertions
-
-
-
-RISC-V CV32E40P
-
-
-
-OBI
-
-
-
-SPI
-
-
-
-DMA
 
 \## Verification Evidence
 
@@ -400,23 +266,35 @@ DMA
 
 
 
-!\[Overall System Verification](results/Overall%20System%20Verification.png)
+\\<p align="center">
+
+\\<img src="results/overall\_system\_verification.png" width="850">
+
+\\</p>
 
 
 
-\### 128-bit SPI Transfer Verification
+\### 128-bit SPI Transfer
 
 
 
-!\[128-bit SPI Transfer Verification](results/128%20bit%20SPI%20Transfer%20Verification.png)
+\\<p align="center">
+
+\\<img src="results/spi\_128bit\_transfer.png" width="850">
+
+\\</p>
 
 
 
-\### Complete SPI-DMA Transfer Sequence
+\### Complete SPI-DMA Transfer
 
 
 
-!\[Complete SPI-DMA Transfer Sequence](results/Complete%20SPI-DMA%20Transfer%20Sequence.png)
+\\<p align="center">
+
+\\<img src="results/spi\_dma\_transfer\_sequence.png" width="850">
+
+\\</p>
 
 
 
@@ -424,15 +302,23 @@ DMA
 
 
 
-!\[CPU and DMA Parallel Operation](results/Verification%20of%20CPU%20DMA%20Parallel%20Operation.png)
+\\<p align="center">
+
+\\<img src="results/cpu\_dma\_parallel\_operation.png" width="850">
+
+\\</p>
 
 
 
-\### DMA Interrupt Generation and Clear Operation
+\### DMA Interrupt Verification
 
 
 
-!\[DMA Interrupt Generation and Clear Operation](results/Verification%20of%20DMA%20Interrupt%20Generation%20and%20Clear%20Operation.png)
+\\<p align="center">
+
+\\<img src="results/dma\_interrupt\_verification.png" width="850">
+
+\\</p>
 
 
 
@@ -440,7 +326,11 @@ DMA
 
 
 
-!\[UVM Verification Results](results/UVM%20Verification%20results.png)
+\\<p align="center">
+
+\\<img src="results/uvm\_verification\_results.png" width="850">
+
+\\</p>
 
 
 
@@ -448,7 +338,11 @@ DMA
 
 
 
-!\[Assertion-Based Verification](results/Assertion%20Based%20Verification.png)
+\\<p align="center">
+
+\\<img src="results/assertion\_verification.png" width="850">
+
+\\</p>
 
 
 
@@ -456,5 +350,149 @@ DMA
 
 
 
-!\[Functional Coverage Report](results/Functional%20Coverage%20Report.png)
+\\<p align="center"> \\<img src="results/functional\_coverage\_report.png" width="850"> \\</p>
+
+
+
+Additional verification screenshots are available in the `results/` directory.
+
+
+
+\---
+
+
+
+\## Tools and Technologies
+
+
+
+\- Vivado 2025.2
+
+\- XSim
+
+\- Cadence Xcelium
+
+\- Cadence SimVision
+
+\- SystemVerilog
+
+\- UVM
+
+\- SystemVerilog Assertions
+
+\- RISC-V CV32E40P
+
+\- OBI
+
+\- SPI
+
+\- DMA
+
+
+
+
+
+
+
+\## Repository Structure
+
+
+
+```text
+
+SPI-integration-with-CV32E40P/
+
+│
+
+├── boot\_rom.sv
+
+├── bus\_arbiter.sv
+
+├── data\_ram.sv
+
+├── obi\_to\_spi\_bridge.sv
+
+│
+
+├── cv32e40p\_\*.sv
+
+│
+
+├── spi\_master.sv
+
+├── spi\_slave.sv
+
+├── spi\_dma.sv
+
+├── spi\_dma\_assertions.sv
+
+├── spi\_dma\_if.sv
+
+├── spi\_dma\_pkg.sv
+
+│
+
+├── tb\_cv32e40p\_spi.sv
+
+├── tb\_top.sv
+
+│
+
+├── spi\_assertion\_UVM.xpr
+
+├── constraints.xdc
+
+├── spi\_dma\_clock.xdc
+
+│
+
+├── results/
+
+│   ├── Waveform screenshots
+
+│   ├── Assertion results
+
+│   ├── UVM results
+
+│   └── Functional coverage
+
+│
+
+└── README.md
+
+```
+
+
+
+\---
+
+
+
+\## Future Scope
+
+
+
+\- FPGA/hardware implementation and validation
+
+\- Extended SPI configuration support
+
+\- Higher-throughput DMA operation
+
+\- Additional UVM sequences and test scenarios
+
+\- Expanded functional coverage
+
+\- Performance optimization for continuous SPI transfers
+
+
+
+\---
+
+
+
+
+
+\*\*Project:\*\* 128-Bit SPI Controller Integration and UVM-Based Verification with CV32E40P RISC-V Processor
+
+
 
