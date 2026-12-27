@@ -1,30 +1,30 @@
 `timescale 1ns/1ps
 // =============================================================================
-// cv32e40p_spi_top.sv  — Method C: spi_dma's register interface wired through
+// cv32e40p_spi_top.sv  — adds the DMA's job-done interrupt (bit 17)
 // =============================================================================
-// CHANGE LOG vs the confirmed-working trigger-only version (11/12 PASSED):
-//   [REMOVED] the standalone `dma_start` pulse signal and its ad-hoc
-//             assigns (`dma_start = sel_dma_ctrl && data_we`, etc.) --
-//             spi_dma.sv now owns its own register decode internally,
-//             the same way obi_to_spi_bridge.sv already owns its own
-//             obi_gnt_o/obi_rvalid_o instead of the top file computing
-//             them.
-//   [CHANGED] u_spi_dma's ctrl_* port is now wired straight to
-//             sel_dma_ctrl/data_addr/data_we/data_be/data_wdata (exactly
-//             how sel_bridge already feeds u_bridge), and dma_ctrl_gnt /
-//             dma_ctrl_rvalid / dma_ctrl_rdata are now driven BY u_spi_dma
-//             itself instead of by assigns in this file.
-//   [UNCHANGED] sel_dma_ctrl_d registered-select tracking stays exactly as
-//             it was -- the top-level 3-way mux still needs to remember
-//             which region was requested last cycle, regardless of where
-//             each region's own gnt/rvalid logic lives.
-//
-// Everything else -- arbiter, CPU, RAM, bridge, spi_master, spi_slave,
-// interrupt wiring -- is UNCHANGED from the file already confirmed at
-// 11/12 PASSED.
+// CHANGE LOG vs the drain-step version (spi_dma.sv with no interrupt):
+//   [ADDED]   one new top-level port, dma_irq_o, and one new wire, dma_irq,
+//             carrying spi_dma's new job-done interrupt output straight
+//             through for observability/debug.
+//   [CHANGED] irq_vector now also carries dma_irq on bit 17 -- a
+//             previously-always-zero bit, newly used. Bit 16 (spi_irq)
+//             keeps the exact same position and the exact same value it
+//             always had; nothing about it changed.
+//   [UNCHANGED] everything else -- arbiter, CPU, RAM, bridge, spi_master,
+//             spi_slave, address decoding, the ctrl_* register-port
+//             wiring for spi_dma -- is untouched.
 // =============================================================================
 
-module cv32e40p_spi_top (
+module cv32e40p_spi_top #(
+    // [ADDED for UVM] When 1, spi_master's MISO receive input comes from
+    // the real top-level spi_miso_i pin (so an external UVM driver can
+    // control it) instead of the internal reference u_spi_slave. This
+    // parameter has no effect on any other logic in this file -- it only
+    // changes which wire feeds spi_master's spi_miso_i port, below. Tie
+    // it to 0 (the default) for normal/synthesis use; only tb_top.sv sets
+    // it to 1, and only for simulation.
+    parameter bit TEST_MODE = 1'b0
+) (
     input  logic clk_i,
     input  logic rst_ni,
 
@@ -39,7 +39,8 @@ module cv32e40p_spi_top (
     output logic [4:0] irq_id_o,
 
     output logic dma_busy_o,
-    output logic dma_done_o
+    output logic dma_done_o,
+    output logic dma_irq_o     // [NEW] one pulse-latched interrupt per DMA job
 );
 
     // =========================================================================
@@ -57,13 +58,11 @@ module cv32e40p_spi_top (
     logic        dma_data_we;
     logic [3:0]  dma_data_be;
     logic [31:0] dma_data_addr, dma_data_wdata, dma_data_rdata;
-    logic        dma_busy, dma_done;
+    logic        dma_busy, dma_done, dma_irq;
     assign dma_busy_o = dma_busy;
     assign dma_done_o = dma_done;
+    assign dma_irq_o  = dma_irq;   // [NEW]
 
-    // [CHANGED] spi_dma now has a real register interface (SRC/DST/COUNT/
-    // CTRL/STATUS) on ctrl_* -- fed directly from the shared bus, same
-    // pattern as u_bridge below. No more separate dma_start signal.
     spi_dma u_spi_dma (
         .clk           ( clk_i           ),
         .rst_n         ( rst_ni          ),
@@ -77,6 +76,7 @@ module cv32e40p_spi_top (
         .ctrl_rdata_o  ( dma_ctrl_rdata  ),
         .busy_o        ( dma_busy        ),
         .done_o        ( dma_done        ),
+        .dma_irq_o     ( dma_irq         ),  // [NEW]
         .spi_irq_i     ( spi_irq         ),
         .dma_req_o     ( dma_data_req    ),
         .dma_addr_o    ( dma_data_addr   ),
@@ -137,9 +137,6 @@ module cv32e40p_spi_top (
     assign sel_bridge   = data_req && (data_addr[31:16] == 16'h1A10);
     assign sel_dma_ctrl = data_req && (data_addr[31:16] == 16'h1A20);
     assign sel_ram      = data_req && !sel_bridge && !sel_dma_ctrl;
-    // (dma_ctrl_gnt / dma_ctrl_rvalid / dma_ctrl_rdata are driven by
-    //  u_spi_dma's own ctrl_gnt_o/ctrl_rvalid_o/ctrl_rdata_o above --
-    //  no separate assigns needed here anymore.)
 
     logic sel_bridge_d, sel_dma_ctrl_d;
     always_ff @(posedge clk_i or negedge rst_ni) begin
@@ -175,19 +172,32 @@ module cv32e40p_spi_top (
     // =========================================================================
     logic spi_clk_int, spi_csn_int, spi_mosi_int, spi_miso_int;
 
+    // [ADDED for UVM] spi_miso_int normally comes from the internal
+    // reference u_spi_slave (its output feeds spi_miso_int, see the
+    // u_spi_slave instantiation below -- UNCHANGED). When TEST_MODE=1,
+    // this mux instead routes the real top-level spi_miso_i pin into
+    // u_spi_master's receive input, so an external UVM driver can control
+    // exactly what the master receives. u_spi_slave itself keeps running
+    // either way (still driving spi_miso_int, still observable via
+    // u_dut.u_spi_slave.* for the existing scoreboard checks) -- this mux
+    // only changes which signal spi_master actually listens to.
+    logic spi_master_miso_rx;
+    assign spi_master_miso_rx = TEST_MODE ? spi_miso_i : spi_miso_int;
+
     assign spi_clk_o  = spi_clk_int;
     assign spi_csn_o  = spi_csn_int;
     assign spi_mosi_o = spi_mosi_int;
     assign spi_miso_o = spi_miso_int;
 
     // =========================================================================
-    // Interrupt wiring (unchanged)
+    // Interrupt wiring -- [CHANGED] bit 17 added for dma_irq, bit 16
+    // (spi_irq) untouched, same position, same value as always.
     // =========================================================================
     logic        spi_irq;
     logic [31:0] irq_vector;
 
     assign spi_irq_o  = spi_irq;
-    assign irq_vector = {15'b0, spi_irq, 16'b0};
+    assign irq_vector = {14'b0, dma_irq, spi_irq, 16'b0};
 
     // =========================================================================
     // CPU Core (unchanged)
@@ -233,7 +243,7 @@ module cv32e40p_spi_top (
     );
 
     // =========================================================================
-    // Boot ROM -- [CHANGED] loads the Method C boot_rom.sv
+    // Boot ROM (unchanged)
     // =========================================================================
     boot_rom u_boot_rom (
         .clk            ( clk_i        ),
@@ -297,7 +307,7 @@ module cv32e40p_spi_top (
         .spi_clk_o      ( spi_clk_int   ),
         .spi_csn_o      ( spi_csn_int   ),
         .spi_mosi_o     ( spi_mosi_int  ),
-        .spi_miso_i     ( spi_miso_int  ),
+        .spi_miso_i     ( spi_master_miso_rx ),
         .spi_irq_o      ( spi_irq       )
     );
 

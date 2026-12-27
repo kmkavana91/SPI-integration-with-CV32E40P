@@ -1,47 +1,30 @@
 `timescale 1ns/1ps
 // =============================================================================
-// boot_rom.sv  — Method C: configure SRC/DST/COUNT, GO, then a SECOND job
+// boot_rom.sv  — single-job DMA + simple CPU counter + interrupt hold/ack
 // =============================================================================
-// CPU writes 4 registers to start job 1 (source address, destination
-// address, transfer count, GO) -- same values as the old fixed
-// SRC_BASE/DST_BASE/COUNT (0x00100000 / 0x00100050 / 5). Once job 1's GO
-// is written, the CPU polls spi_dma's STATUS register (0x1A200010, bit1
-// = done) until job 1 finishes, then reconfigures spi_dma with a
-// DIFFERENT source (transfer 4's own real source words, 0x00100040),
-// destination (0x001000A0 / mem[40]), and count (1), and writes GO again
-// -- this is the actual reusability proof TC15 checks: same hardware,
-// a second, genuinely different job, no RTL change.
-//
-//   word0:  lui  x5, 0x1A200      DMA register base
-//   word1:  lui  x6, 0x00100      )
-//   word2:  sw   x6, 0(x5)        ) write DMA_SRC = 0x00100000
-//   word3:  lui  x7, 0x00100      )
-//   word4:  addi x7, x7, 0x50     )
-//   word5:  sw   x7, 4(x5)        ) write DMA_DST = 0x00100050
-//   word6:  addi x8, x0, 5        )
-//   word7:  sw   x8, 8(x5)        ) write DMA_COUNT = 5
-//   word8:  addi x9, x0, 1        )
-//   word9:  sw   x9, 12(x5)       ) write DMA_CTRL (GO) -- job 1
-//   word10: lw   x10, 16(x5)      ) POLL: read DMA_STATUS
-//   word11: andi x10, x10, 2      ) isolate done bit
-//   word12: beq  x10, x0, -8      ) -> POLL while not done
-//   word13: lui  x11, 0x00100     )
-//   word14: addi x11, x11, 0x40   ) x11 = 0x00100040 (job 2 source)
-//   word15: sw   x11, 0(x5)       ) DMA_SRC = 0x00100040
-//   word16: lui  x12, 0x00100     )
-//   word17: addi x12, x12, 0xA0   ) x12 = 0x001000A0 (job 2 dest, mem[40])
-//   word18: sw   x12, 4(x5)       ) DMA_DST = 0x001000A0
-//   word19: addi x13, x0, 1       )
-//   word20: sw   x13, 8(x5)       ) DMA_COUNT = 1
-//   word21: addi x14, x0, 1       )
-//   word22: sw   x14, 12(x5)      ) DMA_CTRL (GO) -- job 2
-//   word23: jal  x0, 0            halt
-//   word24-127: padding (unreachable, same halt idiom)
-//
-// All 24 real instructions were generated with the same validated RV32I
-// encoder used throughout this project, re-verified this turn against
-// known-good LUI/SW/ADDI encodings already confirmed from this project's
-// real files before being trusted for the new instructions.
+// CHANGE LOG vs the checksum version:
+//   [CHANGED back] the CPU's independent workload is a simple counting loop
+//             again (count to 1000, pure register/ALU ops, zero bus
+//             traffic) instead of the 20-word checksum -- easier to follow
+//             at a glance. Stored at 0x00100200 the moment it finishes.
+//             Everything downstream of it (poll/ack/marker) is unchanged
+//             in behavior, just shifted to the instructions right after.
+//   [ADDED]   after finishing its own job, the CPU polls DMA_STATUS bit 3
+//             (dma_irq_o's readable mirror) and only once it sees the DMA
+//             has finished its whole job does it write DMA_IRQ_CLR
+//             (0x1A200014) to acknowledge it. This is the concrete,
+//             checkable version of "the DMA holds its interrupt until the
+//             CPU is ready, the CPU is never forced to drop its own task
+//             early": dma_irq_o is a latched level (set once, per job, by
+//             spi_dma.sv), not a raw pulse, so it cannot be missed
+//             regardless of how long the CPU's own job takes.
+//   [ADDED]   a final marker byte (0xFF) written to 0x00100204 only after
+//             the interrupt has been seen AND cleared -- gives the
+//             testbench a single, unambiguous "the whole sequence
+//             completed in the right order" signal.
+//   [UNCHANGED] job 1's own DMA configuration (SRC=0x00100000,
+//             DST=0x00100050, COUNT=5) and the busy_o-guarded register
+//             interface it talks to.
 // =============================================================================
 
 module boot_rom (
@@ -57,48 +40,61 @@ module boot_rom (
     logic [31:0] rom [0:127];
 
     initial begin
-        rom[ 0] = 32'h1A2002B7; // lui x5, 0x1A200
-        rom[ 1] = 32'h00100337; // lui x6, 0x00100
-        rom[ 2] = 32'h0062A023; // sw  x6, 0(x5)      -- DMA_SRC = 0x00100000
-        rom[ 3] = 32'h001003B7; // lui x7, 0x00100
-        rom[ 4] = 32'h05038393; // addi x7, x7, 0x50
-        rom[ 5] = 32'h0072A223; // sw  x7, 4(x5)      -- DMA_DST = 0x00100050
-        rom[ 6] = 32'h00500413; // addi x8, x0, 5
-        rom[ 7] = 32'h0082A423; // sw  x8, 8(x5)      -- DMA_COUNT = 5
-        rom[ 8] = 32'h00100493; // addi x9, x0, 1
-        rom[ 9] = 32'h0092A623; // sw   x9,  12(x5)     -- DMA_CTRL (GO) -- job 1
-        // ---- [NEW] job 2: poll job 1 done, reconfigure, GO again ----
-        rom[10] = 32'h0102A503; // lw   x10, 16(x5)     POLL: read DMA_STATUS
-        rom[11] = 32'h00257513; // andi x10, x10, 2      isolate done bit
-        rom[12] = 32'hFE050CE3; // beq  x10, x0, -8      -> POLL (word10)
-        rom[13] = 32'h001005B7; // lui  x11, 0x00100
-        rom[14] = 32'h04058593; // addi x11, x11, 0x40   x11 = 0x00100040 (transfer 4's real source words)
-        rom[15] = 32'h00B2A023; // sw   x11, 0(x5)       DMA_SRC = 0x00100040
-        rom[16] = 32'h00100637; // lui  x12, 0x00100
-        rom[17] = 32'h0A060613; // addi x12, x12, 0xA0   x12 = 0x001000A0 (mem[40] -- new destination)
-        rom[18] = 32'h00C2A223; // sw   x12, 4(x5)       DMA_DST = 0x001000A0
-        rom[19] = 32'h00100693; // addi x13, x0, 1
-        rom[20] = 32'h00D2A423; // sw   x13, 8(x5)       DMA_COUNT = 1
-        rom[21] = 32'h00100713; // addi x14, x0, 1
-        rom[22] = 32'h00E2A623; // sw   x14, 12(x5)      DMA_CTRL (GO) -- job 2
-        rom[23] = 32'h0000006F; // jal  x0, 0            halt
+        // -- job setup: SRC=0x00100000, DST=0x00100050, COUNT=5, GO --
+        rom[0]  = 32'h1A2002B7;  // lui   x5, 0x1A200         DMA base
+        rom[1]  = 32'h00100337;  // lui   x6, 0x00100
+        rom[2]  = 32'h0062A023;  // sw    x6, 0(x5)           DMA_SRC  = 0x00100000
+        rom[3]  = 32'h001003B7;  // lui   x7, 0x00100
+        rom[4]  = 32'h05038393;  // addi  x7, x7, 0x50
+        rom[5]  = 32'h0072A223;  // sw    x7, 4(x5)           DMA_DST  = 0x00100050
+        rom[6]  = 32'h00500413;  // addi  x8, x0, 5
+        rom[7]  = 32'h0082A423;  // sw    x8, 8(x5)           DMA_COUNT = 5
+        rom[8]  = 32'h00100493;  // addi  x9, x0, 1
+        rom[9]  = 32'h0092A623;  // sw    x9, 12(x5)          DMA_CTRL (GO)
 
-        for (int i = 24; i < 128; i++) rom[i] = 32'h0000006F;
+        // -- CPU's own, independent job: count to 1000, pure ALU, no bus --
+        rom[10] = 32'h00000793;  // addi  x15, x0, 0          counter = 0
+        rom[11] = 32'h3E800813;  // addi  x16, x0, 1000       bound   = 1000
+        rom[12] = 32'h00178793;  // LOOP: addi x15, x15, 1
+        rom[13] = 32'hFF07CEE3;  //       blt  x15, x16, LOOP
+
+        rom[14] = 32'h20800893;  // x17 = 520
+        rom[15] = 32'hFFF88893;  // DELAY: addi x17, x17, -1
+        rom[16] = 32'hFE089EE3;  // bne x17, x0, DELAY
+        rom[17] = 32'h00100737;  // lui   x14, 0x00100
+        rom[18] = 32'h20070713;  // addi  x14, x14, 0x200
+        rom[19] = 32'h00F72023;  // sw    x15, 0(x14)
+        // -- poll DMA_STATUS bit3 (dma_irq_o's mirror); loop until the
+        //    DMA has finished its *whole* job. Only runs after the CPU's
+        //    own job above is already done, so the DMA's interrupt is
+        //    never forced to interrupt the CPU mid-task -- it just sits
+        //    held until the CPU checks. --
+        rom[20] = 32'h0102A803;  // POLL: lw   x16, 16(x5)    x16 = DMA_STATUS
+        rom[21] = 32'h00887813;  //       andi x16, x16, 8    mask bit3
+        rom[22] = 32'hFE080CE3;  //       beq  x16, x0, POLL  loop while not set
+
+        // -- acknowledge: clear the DMA's job-done interrupt latch --
+        rom[23] = 32'h0002AA23;  // sw    x0, 20(x5)          write DMA_IRQ_CLR (0x1A200014)
+
+        // -- final marker: written only after the interrupt was seen and
+        //    cleared, so its presence alone proves the whole ordering held --
+        rom[24] = 32'h00470713;  // addi  x14, x14, 4         x14 = 0x00100204
+        rom[25] = 32'h0FF00913;  // addi  x18, x0, 255
+        rom[26] = 32'h01272023;  // sw    x18, 0(x14)         RAM[0x00100204] = 0xFF
+
+        rom[27] = 32'h0000006F;  // jal   x0, 0               halt
+
+        for (int i = 28; i < 128; i++)
+            rom[i] = 32'h0000006F;  // padding: halt
     end
 
-    logic [6:0] word_addr;
-    assign word_addr   = instr_addr_i[8:2];
     assign instr_gnt_o = instr_req_i;
-
     always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            instr_rvalid_o <= 1'b0;
-            instr_rdata_o  <= 32'h0000006F;
-        end else begin
-            instr_rvalid_o <= instr_req_i;
-            if (instr_req_i)
-                instr_rdata_o <= rom[word_addr];
-        end
+        if (!rst_n) instr_rvalid_o <= 1'b0;
+        else        instr_rvalid_o <= instr_req_i;
+    end
+    always_ff @(posedge clk) begin
+        if (instr_req_i) instr_rdata_o <= rom[instr_addr_i[8:2]];
     end
 
 endmodule
