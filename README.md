@@ -392,3 +392,69 @@ SPI
 
 DMA
 
+\## Verification Evidence
+
+
+
+\### Overall System Verification
+
+
+
+!\[Overall System Verification](results/Overall%20System%20Verification.png)
+
+
+
+\### 128-bit SPI Transfer Verification
+
+
+
+!\[128-bit SPI Transfer Verification](results/128%20bit%20SPI%20Transfer%20Verification.png)
+
+
+
+\### Complete SPI-DMA Transfer Sequence
+
+
+
+!\[Complete SPI-DMA Transfer Sequence](results/Complete%20SPI-DMA%20Transfer%20Sequence.png)
+
+
+
+\### CPU and DMA Parallel Operation
+
+
+
+!\[CPU and DMA Parallel Operation](results/Verification%20of%20CPU%20DMA%20Parallel%20Operation.png)
+
+
+
+\### DMA Interrupt Generation and Clear Operation
+
+
+
+!\[DMA Interrupt Generation and Clear Operation](results/Verification%20of%20DMA%20Interrupt%20Generation%20and%20Clear%20Operation.png)
+
+
+
+\### UVM Verification Results
+
+
+
+!\[UVM Verification Results](results/UVM%20Verification%20results.png)
+
+
+
+\### Assertion-Based Verification
+
+
+
+!\[Assertion-Based Verification](results/Assertion%20Based%20Verification.png)
+
+
+
+\### Functional Coverage
+
+
+
+!\[Functional Coverage Report](results/Functional%20Coverage%20Report.png)
+
